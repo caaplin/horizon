@@ -889,7 +889,9 @@ enum Cmd {
     /// violet|blue|teal|green|amber|red|pink|#rrggbb|DEGREES (a named accent, any colour, or any
     /// hue), background PATH (a picture behind Home; "default"
     /// shows Horizon's landscape), cache-limit-gib N (managed cache limit
-    /// in GiB: 10, 25 (default), 50, 100; 0 disables automatic cleanup)
+    /// in GiB: 10, 25 (default), 50, 100; 0 disables automatic cleanup),
+    /// free-minecraft on|off (play without an account that owns the game: files from your
+    /// Minecraft install or Mojang's public downloads, played offline)
     Settings {
         #[arg(value_parser = SETTING_KEYS)]
         key: Option<String>,
@@ -1045,7 +1047,7 @@ pub fn command() -> clap::Command {
 pub const AI_COMMANDS: [&str; 2] = ["mcp", "agent-config"];
 
 /// The keys `settings` sets.
-const SETTING_KEYS: [&str; 14] = [
+const SETTING_KEYS: [&str; 15] = [
     "selected-version",
     "minecraft-dir",
     "server-dir",
@@ -1060,6 +1062,7 @@ const SETTING_KEYS: [&str; 14] = [
     "accent",
     "background",
     "cache-limit-gib",
+    "free-minecraft",
 ];
 
 fn on_off(value: &str) -> Result<bool, String> {
@@ -1089,6 +1092,9 @@ fn set_setting(s: &mut backend::Settings, key: &str, value: &str) -> Result<(), 
             }
         }
         "opening-animation" => s.skip_opening = !on_off(value)?,
+        // Play without an account that owns the game (`free_minecraft`): the owner gate
+        // stands aside, files come from an install or Mojang's public downloads.
+        "free-minecraft" => s.free_minecraft = on_off(value)?,
         "game-architecture" => {
             let choice = backend::GameArchitecture::parse(value).ok_or_else(|| {
                 tr("Say auto, x64 or arm64 for the game architecture.").to_string()

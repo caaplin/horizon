@@ -2188,18 +2188,25 @@ fn download_for_owner(
     fetch: sources::Fetch,
     log: &dyn Fn(String),
 ) -> Result<(), String> {
-    let mut accounts = account::Accounts::load();
-    // Any account that owns the game may download it (`launch`), not only the one that plays.
-    let pass = account::launch(
-        &account::Endpoints::live(),
-        account::client_id().as_deref(),
-        account::store(),
-        &mut accounts,
-    );
-    if let Err(e) = accounts.save_renewed() {
-        log(format!("Horizon: the accounts are not saved: {e}"));
-    }
-    download_for(pins, dir, pass, !accounts.accounts.is_empty(), fetch, log)
+    // Free play (`free_minecraft`) downloads the same checked files with no account asked.
+    let free = crate::free_minecraft::active();
+    let (pass, signed_in) = if free {
+        (Err(account::NoOwner::default()), false)
+    } else {
+        let mut accounts = account::Accounts::load();
+        // Any account that owns the game may download it (`launch`), not only the one that plays.
+        let pass = account::launch(
+            &account::Endpoints::live(),
+            account::client_id().as_deref(),
+            account::store(),
+            &mut accounts,
+        );
+        if let Err(e) = accounts.save_renewed() {
+            log(format!("Horizon: the accounts are not saved: {e}"));
+        }
+        (pass, !accounts.accounts.is_empty())
+    };
+    download_for(pins, dir, pass, signed_in, free, fetch, log)
 }
 
 /// Downloads Minecraft `id` (any version on Mojang's list, its version file's sha1 from it) into
@@ -2313,51 +2320,74 @@ pub fn java_game(
     )
 }
 
-/// What [`download_for_owner`] does with the owner gate's answer: Mojang's files only for its
-/// `owner`, an account the services said owns the game just now.
+/// What [`download_for_owner`] does with the owner gate's answer: Mojang's files for its
+/// `owner`, an account the services said owns the game just now — or, `free` set, for free
+/// play, which asks no account (`free_minecraft`) but downloads the same files, each checked
+/// against the sha1 Mojang lists.
 fn download_for(
     pins: &sources::Pins,
     dir: &Path,
     pass: Result<account::Launch, account::NoOwner>,
     signed_in: bool,
+    free: bool,
     fetch: sources::Fetch,
     log: &dyn Fn(String),
 ) -> Result<(), String> {
     let v = &pins.version;
-    match pass {
-        Ok(account::Launch {
-            owner: Some((owner, _)),
-            ..
-        }) => {
-            let name = owner.name;
-            log(format!(
-                "{name} owns Minecraft: downloading {v} from Mojang"
-            ));
-            let os = match sources::Os::current() {
-                sources::Os::Linux => "linux",
-                sources::Os::MacOs => "osx",
-                sources::Os::Windows => "windows",
-            };
-            mojang::download_http(pins, dir, os, mojang::JOBS, fetch, &mojang::CANCEL, log).map_err(|e| {
-                format!("\n  • Horizon tried to download {v} from Mojang for {name}, but: {e}")
-            })
+    // Free play needs no account; an owner is named in the lines. Everyone else gets the
+    // refusals below, and no download starts.
+    let name = if free {
+        String::new()
+    } else {
+        match pass {
+            Ok(account::Launch {
+                owner: Some((owner, _)),
+                ..
+            }) => owner.name,
+            // An owner by its last answer, who can't be asked now.
+            Ok(pass) => {
+                return Err(format!(
+                    "\n  • Downloading {v} from Mojang needs your Microsoft account, which could not be \
+                     checked: {}",
+                    pass.offline.unwrap_or_default()
+                ));
+            }
+            Err(_) if signed_in => {
+                return Err(
+                    "\n  • No signed-in account owns Minecraft: Java Edition, so Horizon can't download it."
+                        .into(),
+                );
+            }
+            Err(_) => {
+                return Err(crate::i18n::trf(
+                    "\n  • Sign in with a Microsoft account that owns Minecraft: Java Edition to download \
+                     {version} from Mojang.",
+                    &[("version", v)],
+                ));
+            }
         }
-        // An owner by its last answer, who can't be asked now.
-        Ok(pass) => Err(format!(
-            "\n  • Downloading {v} from Mojang needs your Microsoft account, which could not be \
-             checked: {}",
-            pass.offline.unwrap_or_default()
-        )),
-        Err(_) if signed_in => Err(
-            "\n  • No signed-in account owns Minecraft: Java Edition, so Horizon can't download it."
-                .into(),
-        ),
-        Err(_) => Err(crate::i18n::trf(
-            "\n  • Sign in with a Microsoft account that owns Minecraft: Java Edition to download \
-             {version} from Mojang.",
-            &[("version", v)],
-        )),
+    };
+    if free {
+        log(format!(
+            "Free play: downloading {v} from Mojang, no account needed"
+        ));
+    } else {
+        log(format!(
+            "{name} owns Minecraft: downloading {v} from Mojang"
+        ));
     }
+    let os = match sources::Os::current() {
+        sources::Os::Linux => "linux",
+        sources::Os::MacOs => "osx",
+        sources::Os::Windows => "windows",
+    };
+    mojang::download_http(pins, dir, os, mojang::JOBS, fetch, &mojang::CANCEL, log).map_err(|e| {
+        if free {
+            format!("\n  • Horizon tried to download {v} from Mojang, but: {e}")
+        } else {
+            format!("\n  • Horizon tried to download {v} from Mojang for {name}, but: {e}")
+        }
+    })
 }
 
 /// The folder of the Microsoft Store's Minecraft Launcher (the one Windows offers, and the Xbox
@@ -3421,11 +3451,19 @@ impl From<NotReady> for String {
 /// What the command line says when `tag` (a version that is prepared itself, never a native
 /// build) is not prepared. The window prepares it instead (#18659).
 pub fn prepare_hint(tag: &str) -> String {
+    let v = game_version(tag);
+    // Free play (`free_minecraft`) downloads without an account, so the hint says so.
+    if crate::free_minecraft::active() {
+        return format!(
+            "{tag} is not prepared yet. Prepare it first: `horizon-launcher prepare --version {tag}` \
+             uses your own Minecraft {v}, or downloads it from Mojang without an account.",
+        );
+    }
     format!(
         "{tag} is not prepared yet. Prepare it first: `horizon-launcher prepare --version {tag}` \
          uses your own Minecraft {v}, or downloads it from Mojang for the signed-in account \
          that owns it.",
-        v = game_version(tag)
+        v = v
     )
 }
 
@@ -4987,6 +5025,7 @@ mod tests {
             &dir,
             Err(account::NoOwner::default()),
             false,
+            false,
             &fetch,
             &log,
         )
@@ -5009,7 +5048,7 @@ mod tests {
             (no_owner(), false),
             (no_owner(), true),
         ] {
-            assert!(download_for(&pins, &dir, pass, signed_in, &fetch, &log).is_err());
+            assert!(download_for(&pins, &dir, pass, signed_in, false, &fetch, &log).is_err());
         }
         assert!(asked.lock().unwrap().is_empty());
         assert!(!dir.exists());
@@ -5028,7 +5067,24 @@ mod tests {
             owner: Some((owner, secrets)),
             ..Default::default()
         });
-        assert!(download_for(&pins, &dir, pass, true, &fetch, &log).is_err());
+        assert!(download_for(&pins, &dir, pass, true, false, &fetch, &log).is_err());
+        assert!(!asked.lock().unwrap().is_empty());
+        let _ = fs::remove_dir_all(&dir);
+
+        // Free play: no account at all, and Mojang is asked the same way (the download fails
+        // here, without network — what matters is that the fetch was reached).
+        asked.lock().unwrap().clear();
+        let free = download_for(
+            &pins,
+            &dir,
+            Err(account::NoOwner::default()),
+            false,
+            true,
+            &fetch,
+            &log,
+        )
+        .unwrap_err();
+        assert!(free.contains("from Mojang"), "{free}");
         assert!(!asked.lock().unwrap().is_empty());
         let _ = fs::remove_dir_all(&dir);
 
@@ -5041,7 +5097,7 @@ mod tests {
         .unwrap();
         asked.lock().unwrap().clear();
         for (pass, signed_in) in [(Err(account::NoOwner::default()), true), (no_owner(), true)] {
-            assert!(download_for(&pins, &dir, pass, signed_in, &fetch, &log).is_err());
+            assert!(download_for(&pins, &dir, pass, signed_in, false, &fetch, &log).is_err());
         }
         assert!(asked.lock().unwrap().is_empty());
         let _ = fs::remove_dir_all(&dir);

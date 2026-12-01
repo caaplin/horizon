@@ -213,6 +213,7 @@ impl Launcher {
                     .flex_col()
                     .child(group("Account", "user").mt_0())
                     .child(accounts)
+                    .child(self.free_minecraft_row(n + 1, cx))
                     .child(group("Updates", "reload"))
                     .child(index_row(n + 1, "Horizon", Some(plain(&horizon)), horizon_action, &t))
                     .child(index_row(
@@ -597,6 +598,42 @@ impl Launcher {
         self.settings.proxy = (!value.is_empty()).then_some(value);
         self.save_settings();
         horizon_launcher::proxy::announce(self.settings.proxy.clone());
+    }
+
+    /// Settings' "Play without an account" switch (`Settings::free_minecraft`): the owner gate
+    /// stands aside, a preparation uses the player's own Minecraft install or downloads the
+    /// files from Mojang's public downloads, and the game starts offline
+    /// (`horizon_launcher::free_minecraft`). On both looks, as the Proxy row is.
+    pub(crate) fn free_minecraft_row(&self, n: usize, cx: &mut Context<Self>) -> Div {
+        let t = self.theme;
+        let on = self.settings.free_minecraft;
+        let control = switch("free-minecraft", on, &t)
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                this.settings.free_minecraft = !this.settings.free_minecraft;
+                this.save_settings();
+                cx.notify();
+            }))
+            .into_any_element();
+        let detail = div()
+            .child(tr(
+                "Horizon prepares from your own Minecraft install or downloads the game's files \
+                 from Mojang's public downloads, and plays without a Microsoft sign-in.",
+            ))
+            .into_any_element();
+        if glass_ui::flat() {
+            return glass_ui::setting_row_stacked(
+                tr("Play without an account"),
+                Some(detail),
+                control,
+            );
+        }
+        index_row(
+            n,
+            tr("Play without an account"),
+            Some(detail),
+            Some(control),
+            &t,
+        )
     }
 
     /// Settings' Microsoft accounts: who is signed in and plays, the sign-in with its code. The

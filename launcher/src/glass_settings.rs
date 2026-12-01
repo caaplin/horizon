@@ -56,6 +56,8 @@ const INDEX: [&[&str]; 10] = [
         "Sign out",
         "Play as",
         "Skin",
+        "Play without an account",
+        "Free download",
     ],
     &[
         "Install new versions automatically",
@@ -619,7 +621,9 @@ impl Launcher {
     fn glass_settings_sections(&mut self, b: Built, cx: &mut Context<Self>) -> Vec<Div> {
         let t = self.theme;
         let n = 0;
-        let account = section(2).child(self.glass_account(cx));
+        let account = section(2)
+            .child(self.glass_account(cx))
+            .child(self.free_minecraft_row(0, cx));
         let updates = section(3)
             .child(self.update_tiles(b.horizon, b.horizon_action, b.launcher, b.launcher_action))
             .child(index_row(

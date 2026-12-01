@@ -2316,15 +2316,27 @@ pub struct GameSession {
 }
 
 /// The owner gate for the game about to start, then the selected account's session in a file
-/// for it, and the other accounts' for its splitscreen players.
+/// for it, and the other accounts' for its splitscreen players. Free play (`free_minecraft`)
+/// falls back to an offline session when no account owns the game: the sign-in still wins
+/// when one does.
 pub fn session_for_game(game_home: &Path) -> Result<GameSession, NoOwner> {
     let mut accounts = Accounts::load();
-    let pass = launch_for_game(
+    let pass = match launch_for_game(
         &Endpoints::live(),
         client_id().as_deref(),
         store(),
         &mut accounts,
-    )?;
+    ) {
+        Ok(pass) => pass,
+        Err(_) if crate::free_minecraft::active() => {
+            return Ok(GameSession {
+                file: None,
+                offline: Some(crate::i18n::tr(crate::free_minecraft::NOTICE).into()),
+                env: Vec::new(),
+            });
+        }
+        Err(refused) => return Err(refused),
+    };
     let env = split_sessions(
         game_home,
         &mut accounts,

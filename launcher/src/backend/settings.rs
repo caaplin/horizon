@@ -126,6 +126,11 @@ pub struct Settings {
     /// one now (the owner gate's screen).
     #[serde(default)]
     pub owner_notice_seen: bool,
+    /// Play without an account that owns the game (`free_minecraft`): the owner gate stands
+    /// aside, a preparation uses the player's own Minecraft install or downloads the files
+    /// from Mojang's public downloads, and the game starts offline. Unset means off.
+    #[serde(default)]
+    pub free_minecraft: bool,
     /// Seconds a partner banner (the sidebar's card or the Servers page's banner) has been on
     /// screen, over every start, up to `partner::SEEN_BEFORE_HIDE`: only then can the player hide it.
     #[serde(default)]

@@ -545,6 +545,24 @@ pub(crate) fn play_press(prepared: bool, owner: Option<bool>, busy: bool) -> Pla
     }
 }
 
+/// Whether free play is on for the window's own reads: the setting the Settings page keeps in
+/// `settings`, or the environment (`HORIZON_FREE_MINECRAFT=1`). The owner gate then stands
+/// aside everywhere the window asks whether an account owns the game
+/// (`horizon_launcher::free_minecraft`).
+pub(crate) fn free_play(settings: &Settings) -> bool {
+    settings.free_minecraft || horizon_launcher::free_minecraft::by_env()
+}
+
+/// `owner` as Play sees it: free play plays as if an account owned the game, so the button
+/// prepares and starts instead of asking for a sign-in.
+pub(crate) fn owner_for_play(owner: Option<bool>, settings: &Settings) -> Option<bool> {
+    if free_play(settings) {
+        Some(true)
+    } else {
+        owner
+    }
+}
+
 /// What Play's button says for `press`, so its label is what a click does: "Prepare & play"
 /// when it prepares first, "Sign in to play" when no account here owns the game (it does
 /// nothing then), "Play" otherwise (dimmed while the keychain is still being read).

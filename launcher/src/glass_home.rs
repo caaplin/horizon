@@ -316,10 +316,16 @@ impl Launcher {
                     ],
                 ),
                 // Signed out, the button says "Sign in to play": the line says the same.
+                // Free play has no sign-in to ask for: the line says what Play does instead.
                 None if self.owner == Some(false)
-                    && !horizon_launcher::developer_offline::selected() =>
+                    && !horizon_launcher::developer_offline::selected()
+                    && !free_play(&self.settings) =>
                 {
                     tr("You haven't played this one yet. Sign in to start.").into()
+                }
+                None if self.owner == Some(false) && free_play(&self.settings) => {
+                    tr("You haven't played this one yet. Press Play to download it and start.")
+                        .into()
                 }
                 None => tr("You haven't played this one yet. Press Play to start.").into(),
             },
@@ -714,7 +720,7 @@ impl Launcher {
                 let owner = if horizon_launcher::developer_offline::selected() {
                     Some(true)
                 } else {
-                    self.owner
+                    owner_for_play(self.owner, &self.settings)
                 };
                 // `HORIZON_LAUNCHER_PREVIEW_OWNER=1`: Play as for an owner with the game's files
                 // ready, to drive Build and play in debug builds without a sign-in.

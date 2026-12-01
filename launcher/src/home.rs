@@ -305,7 +305,7 @@ impl Launcher {
             if horizon_launcher::developer_offline::selected() {
                 Some(true)
             } else {
-                self.owner
+                owner_for_play(self.owner, &self.settings)
             },
             self.preparing || any_game_active,
         ) {

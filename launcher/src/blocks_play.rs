@@ -118,15 +118,25 @@ impl Launcher {
         let left = self.download_left();
         let steps = self.preparing.then(|| self.steps(&version, left));
 
-        // Not prepared: an owner can have Horizon download Minecraft from Mojang; without an
-        // owner there is nothing to play, so signing in comes first.
+        // Not prepared: an owner — or free play (`free_minecraft`), which needs none — can have
+        // Horizon download Minecraft from Mojang; without either there is nothing to play, so
+        // signing in comes first.
+        let free = free_play(&self.settings);
         let first = (!prepared && !self.preparing)
-            .then_some(self.owner)
+            .then_some(owner_for_play(self.owner, &self.settings))
             .flatten();
         // No launcher folder with Minecraft on this computer: an owner needs none.
         let no_install = self.settings.minecraft_dir.is_none();
         let resources_value = match first {
             _ if self.preparing => tr("Preparing…").to_string(),
+            Some(true) if free && no_install => trf(
+                "Not prepared. Play downloads Minecraft {version} from Mojang and prepares it.",
+                &[("version", &version)],
+            ),
+            Some(true) if free => trf(
+                "Not prepared. Horizon can download Minecraft {version} from Mojang, or use your own install.",
+                &[("version", &version)],
+            ),
             Some(true) if no_install => trf(
                 "Not prepared. Play downloads Minecraft {version} from Mojang for your account and prepares it.",
                 &[("version", &version)],
@@ -203,12 +213,18 @@ impl Launcher {
             )),
             None => div().child(prepare),
         };
-        let owner = self.owner == Some(true);
+        let owner = owner_for_play(self.owner, &self.settings) == Some(true);
         let minecraft = self.settings.minecraft_dir.as_deref().map_or_else(
             || {
                 div()
                     .child(if owner {
-                        tr("None needed: Horizon downloads Minecraft from Mojang for your account.")
+                        if free {
+                            tr("None needed: Horizon downloads Minecraft from Mojang.")
+                        } else {
+                            tr(
+                                "None needed: Horizon downloads Minecraft from Mojang for your account.",
+                            )
+                        }
                     } else {
                         tr("Not found. Choose the folder where your launcher keeps Minecraft.")
                     })
@@ -273,7 +289,8 @@ impl Launcher {
         // account that owns the game (Play needs one), or offline. The glass look's top bar has
         // Sign in with Microsoft and says Offline itself.
         if !t.glass {
-            if self.owner == Some(false) {
+            // Free play plays without an account: the row that asks for one stays away.
+            if self.owner == Some(false) && !free {
                 rows = rows.child(index_row(
                     5,
                     tr("Microsoft account"),
