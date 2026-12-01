@@ -1,0 +1,54 @@
+name: launcher musl
+# The launcher compiled for x86-64 musl (Alpine 3.22), which the releases don't ship: the game's
+# musl archive (docs/release-flow.md) has its own build, this one gives musl desktops a launcher
+# to match (docs/native-client.md, "musl Linux"). Artifacts only, no release.
+#   gh workflow run launcher-musl --ref <branch>
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: launcher-musl-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: launcher check (glibc)
+    # The fast feedback a musl release build's half hour would otherwise hide: type errors in
+    # the launcher and its tests, and the owner and portable gates' end-to-end tests.
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # Test runs never reach the telemetry server (launcher.yml).
+      HORIZON_TELEMETRY_URL: "off"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: bash tools/ci/rustup_install.sh --profile minimal
+      - name: Check the launcher and its tests
+        run: cargo check --locked --all-targets --manifest-path launcher/Cargo.toml
+      - name: The owner gate and the portable files' gate
+        run: |
+          cargo test --locked --manifest-path launcher/Cargo.toml \
+            --test owner_gate --test portable_gate
+
+  build:
+    name: launcher musl x86_64
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build, check and package the launcher for musl in Alpine
+        # Docker on the Ubuntu host: JavaScript actions themselves require glibc, and the
+        # game's musl build (game-build.yml) runs the same way.
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work \
+            rust:alpine3.22 sh tools/ci/build-launcher-musl.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: horizon-launcher-linux-musl-x86_64
+          path: dist/horizon-launcher-linux-musl-x86_64*
+          if-no-files-found: error
