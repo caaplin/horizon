@@ -168,7 +168,13 @@ impl Launcher {
                     &t,
                 )
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                    this.prepare(backend::MinecraftFrom::Mojang);
+                    this.prepare(
+                        if backend::portable_files() {
+                            backend::MinecraftFrom::Portable
+                        } else {
+                            backend::MinecraftFrom::Mojang
+                        },
+                    );
                     cx.notify();
                 })),
             ),
@@ -191,7 +197,13 @@ impl Launcher {
                         &t,
                     )
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                        this.prepare(backend::MinecraftFrom::Mojang);
+                        this.prepare(
+                            if backend::portable_files() {
+                                backend::MinecraftFrom::Portable
+                            } else {
+                                backend::MinecraftFrom::Mojang
+                            },
+                        );
                         cx.notify();
                     })),
                 ),
@@ -273,7 +285,9 @@ impl Launcher {
         // account that owns the game (Play needs one), or offline. The glass look's top bar has
         // Sign in with Microsoft and says Offline itself.
         if !t.glass {
-            if self.owner == Some(false) {
+            // Portable files play without an owner, so the row is only for a player who can
+            // still sign in.
+            if self.owner == Some(false) && !self.settings.portable_files {
                 rows = rows.child(index_row(
                     5,
                     tr("Microsoft account"),
@@ -478,7 +492,14 @@ impl Launcher {
                     &t,
                 )
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    this.prepare_version(tag.clone(), backend::MinecraftFrom::Mojang);
+                    this.prepare_version(
+                        tag.clone(),
+                        if backend::portable_files() {
+                            backend::MinecraftFrom::Portable
+                        } else {
+                            backend::MinecraftFrom::Mojang
+                        },
+                    );
                     cx.notify();
                 })),
             ),

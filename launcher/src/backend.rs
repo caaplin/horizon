@@ -2199,7 +2199,33 @@ fn download_for_owner(
     if let Err(e) = accounts.save_renewed() {
         log(format!("Horizon: the accounts are not saved: {e}"));
     }
-    download_for(pins, dir, pass, !accounts.accounts.is_empty(), fetch, log)
+    download_for(
+        pins,
+        dir,
+        DownloadGate::Owner(pass),
+        !accounts.accounts.is_empty(),
+        fetch,
+        log,
+    )
+}
+
+/// Whether the launcher plays without an account that owns the game (the portable files mode,
+/// `Settings::portable_files`): an install that has the version first, else Mojang's public
+/// servers, and Play without the owner gate. The owner screen's "Continue without an account"
+/// and `prepare --portable` set it; `settings portable-files` too.
+pub fn portable_files() -> bool {
+    Settings::load().portable_files
+}
+
+/// [`download_for_owner`] without the gate: the portable files mode chose no account, so
+/// Mojang's public servers are asked like they are for an owner, hash-checked the same way.
+fn download_for_portable(
+    pins: &sources::Pins,
+    dir: &Path,
+    fetch: sources::Fetch,
+    log: &dyn Fn(String),
+) -> Result<(), String> {
+    download_for(pins, dir, DownloadGate::Portable, false, fetch, log)
 }
 
 /// Downloads Minecraft `id` (any version on Mojang's list, its version file's sha1 from it) into
@@ -2313,46 +2339,68 @@ pub fn java_game(
     )
 }
 
-/// What [`download_for_owner`] does with the owner gate's answer: Mojang's files only for its
-/// `owner`, an account the services said owns the game just now.
+/// Who a download from Mojang's servers is for: an owner the services just checked
+/// (`account::launch`'s pass), or the portable files mode, which needs no account.
+enum DownloadGate {
+    Owner(Result<account::Launch, account::NoOwner>),
+    Portable,
+}
+
+/// What [`download_for_owner`] does with the gate's answer: Mojang's files for an `owner` the
+/// services said owns the game just now, or for the portable files mode, with no account at
+/// all — the same files from the same servers, with the same sha1 checks.
 fn download_for(
     pins: &sources::Pins,
     dir: &Path,
-    pass: Result<account::Launch, account::NoOwner>,
+    gate: DownloadGate,
     signed_in: bool,
     fetch: sources::Fetch,
     log: &dyn Fn(String),
 ) -> Result<(), String> {
     let v = &pins.version;
-    match pass {
-        Ok(account::Launch {
+    let os = match sources::Os::current() {
+        sources::Os::Linux => "linux",
+        sources::Os::MacOs => "osx",
+        sources::Os::Windows => "windows",
+    };
+    match gate {
+        // The portable files mode: Microsoft is never asked, and nothing it says asks for a
+        // sign-in either.
+        DownloadGate::Portable => {
+            log(format!(
+                "Downloading {v} from Mojang's public servers: no Microsoft account (portable files)"
+            ));
+            mojang::download_http(pins, dir, os, mojang::JOBS, fetch, &mojang::CANCEL, log)
+                .map_err(|e| {
+                    format!(
+                        "\n  • Horizon tried to download {v} from Mojang without an account, but: {e}"
+                    )
+                })
+        }
+        DownloadGate::Owner(Ok(account::Launch {
             owner: Some((owner, _)),
             ..
-        }) => {
+        })) => {
             let name = owner.name;
             log(format!(
                 "{name} owns Minecraft: downloading {v} from Mojang"
             ));
-            let os = match sources::Os::current() {
-                sources::Os::Linux => "linux",
-                sources::Os::MacOs => "osx",
-                sources::Os::Windows => "windows",
-            };
-            mojang::download_http(pins, dir, os, mojang::JOBS, fetch, &mojang::CANCEL, log).map_err(|e| {
-                format!("\n  • Horizon tried to download {v} from Mojang for {name}, but: {e}")
-            })
+            mojang::download_http(pins, dir, os, mojang::JOBS, fetch, &mojang::CANCEL, log)
+                .map_err(|e| {
+                    format!("\n  • Horizon tried to download {v} from Mojang for {name}, but: {e}")
+                })
         }
         // An owner by its last answer, who can't be asked now.
-        Ok(pass) => Err(format!(
+        DownloadGate::Owner(Ok(pass)) => Err(format!(
             "\n  • Downloading {v} from Mojang needs your Microsoft account, which could not be \
              checked: {}",
             pass.offline.unwrap_or_default()
         )),
-        Err(_) if signed_in => Err(
+        DownloadGate::Owner(Err(_)) if signed_in => Err(
             "\n  • No signed-in account owns Minecraft: Java Edition, so Horizon can't download it."
                 .into(),
         ),
-        Err(_) => Err(crate::i18n::trf(
+        DownloadGate::Owner(Err(_)) => Err(crate::i18n::trf(
             "\n  • Sign in with a Microsoft account that owns Minecraft: Java Edition to download \
              {version} from Mojang.",
             &[("version", v)],
@@ -2496,6 +2544,10 @@ pub enum MinecraftFrom {
     Install,
     /// Mojang, for the signed-in account that owns the game ("Download and prepare").
     Mojang,
+    /// An install that has the version first, else Mojang's public servers, with no Microsoft
+    /// account: the portable files mode (docs/portable-files.md), from the owner screen's
+    /// "Continue without an account" or `prepare --portable`.
+    Portable,
 }
 
 /// A preparation's steps, in the order they run, as Home names them.
@@ -2577,6 +2629,8 @@ pub fn preparer(
         );
         let fetch = crate::downloads::install_metadata;
         let linked = data_dir().join(sources::LINKED);
+        // Portable files: no Microsoft account — an install that has the version, else Mojang.
+        let portable = from == MinecraftFrom::Portable;
         if from == MinecraftFrom::Mojang {
             // Straight from Mojang (what is already there and whole is kept), for an owner only.
             download_for_owner(&pins, &own, &fetch, log)
@@ -2602,7 +2656,14 @@ pub fn preparer(
                 match resolved? {
                     sources::Resolved::Folder(dir) => dir,
                     sources::Resolved::NotFound(checked, incomplete) => {
-                        download_for_owner(&pins, &own, &fetch, log).map_err(|e| {
+                        // Portable files downloads without an account; otherwise the strict
+                        // owner gate asks Microsoft first.
+                        let download = if portable || portable_files() {
+                            download_for_portable(&pins, &own, &fetch, log)
+                        } else {
+                            download_for_owner(&pins, &own, &fetch, log)
+                        };
+                        download.map_err(|e| {
                             incomplete_or_not_found(&version, &checked, minecraft, incomplete, &e)
                         })?;
                         own
@@ -4963,6 +5024,32 @@ mod tests {
         }
     }
 
+    /// The portable files mode asks Mojang with no account at all: the fetch is made (the
+    /// manifest's URL is the recorded one), and nothing it says asks for a sign-in.
+    #[test]
+    fn portable_download_asks_mojang_without_an_owner() {
+        let dir = std::env::temp_dir().join(format!("horizon-portable-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let pins = sources::Pins::read(&serde_json::json!({ "minecraft": {
+            "version": "26.3",
+            "client_sha1": "00",
+            "manifest_sha1": "00",
+        }}))
+        .unwrap();
+        let asked = std::sync::Mutex::new(Vec::<String>::new());
+        let fetch = |url: &str| -> Result<Vec<u8>, String> {
+            asked.lock().unwrap().push(url.to_string());
+            Err("no network in tests".into())
+        };
+        let log = |line: String| assert!(!line.contains("Sign in with"), "{line}");
+        let refused =
+            download_for(&pins, &dir, DownloadGate::Portable, false, &fetch, &log).unwrap_err();
+        assert!(!asked.lock().unwrap().is_empty());
+        assert!(refused.contains("without an account"), "{refused}");
+        assert!(!refused.contains("Sign in with a Microsoft account"), "{refused}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     /// The launcher downloads Mojang's game files (client jar, libraries, assets) only for an
     /// account the services said owns the game: never without one, and never past the gate by
     /// the developer option (`Settings::dev_offline`), whose pass has no owner.
@@ -4985,7 +5072,7 @@ mod tests {
         let refused = download_for(
             &pins,
             &dir,
-            Err(account::NoOwner::default()),
+            DownloadGate::Owner(Err(account::NoOwner::default())),
             false,
             &fetch,
             &log,
@@ -5003,9 +5090,9 @@ mod tests {
              \n  • Sign in with a Microsoft account that owns Minecraft: Java Edition to download \
              26.3 from Mojang."
         );
-        let no_owner = || Ok(account::Launch::default());
+        let no_owner = || DownloadGate::Owner(Ok(account::Launch::default()));
         for (pass, signed_in) in [
-            (Err(account::NoOwner::default()), true),
+            (DownloadGate::Owner(Err(account::NoOwner::default())), true),
             (no_owner(), false),
             (no_owner(), true),
         ] {
@@ -5028,7 +5115,7 @@ mod tests {
             owner: Some((owner, secrets)),
             ..Default::default()
         });
-        assert!(download_for(&pins, &dir, pass, true, &fetch, &log).is_err());
+        assert!(download_for(&pins, &dir, DownloadGate::Owner(pass), true, &fetch, &log).is_err());
         assert!(!asked.lock().unwrap().is_empty());
         let _ = fs::remove_dir_all(&dir);
 
@@ -5040,7 +5127,10 @@ mod tests {
         )
         .unwrap();
         asked.lock().unwrap().clear();
-        for (pass, signed_in) in [(Err(account::NoOwner::default()), true), (no_owner(), true)] {
+        for (pass, signed_in) in [
+            (DownloadGate::Owner(Err(account::NoOwner::default())), true),
+            (no_owner(), true),
+        ] {
             assert!(download_for(&pins, &dir, pass, signed_in, &fetch, &log).is_err());
         }
         assert!(asked.lock().unwrap().is_empty());
@@ -5072,7 +5162,7 @@ mod tests {
                     .map(move |_| name.as_str())
             })
             .collect();
-        assert_eq!(calls, ["backend.rs"]);
+        assert_eq!(calls, ["backend.rs", "backend.rs"]);
         let backend = &sources.iter().find(|(n, ..)| n == "backend.rs").unwrap().2;
         let body = |f: &str| {
             let start = backend.find(&format!("\nfn {f}(")).unwrap();
@@ -5081,9 +5171,12 @@ mod tests {
         assert!(body("download_for").contains("mojang::download_http("));
         assert!(body("download_for_owner").contains("account::launch("));
         assert!(!body("download_for_owner").contains("launch_for_game("));
-        // `download_for` is defined once and called once, by `download_for_owner`.
-        assert_eq!(backend.matches("download_for(").count(), 2);
+        // `download_for` is defined once and called twice, by `download_for_owner` and by the
+        // portable mode's `download_for_portable`, which never asks Microsoft.
+        assert_eq!(backend.matches("download_for(").count(), 3);
         assert!(body("download_for_owner").contains("download_for("));
+        assert!(body("download_for_portable").contains("download_for("));
+        assert!(!body("download_for_portable").contains("account::launch("));
         // Refilling an incomplete store asks the same gate and names no host or download itself.
         assert!(body("refill_own_store").contains("download_for_owner("));
         assert!(!body("refill_own_store").contains("mojang::"));

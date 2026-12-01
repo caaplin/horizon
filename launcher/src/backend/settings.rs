@@ -126,6 +126,14 @@ pub struct Settings {
     /// one now (the owner gate's screen).
     #[serde(default)]
     pub owner_notice_seen: bool,
+    /// The player plays without an account that owns the game (the portable files mode,
+    /// docs/portable-files.md): the launcher prepares from an install that has the version,
+    /// and otherwise downloads the pinned version from Mojang's public servers like it would
+    /// for an owner, and Play skips the owner gate (the game then plays offline). The owner
+    /// screen's "Continue without an account" and `prepare --portable` set it;
+    /// `settings portable-files` too.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub portable_files: bool,
     /// Seconds a partner banner (the sidebar's card or the Servers page's banner) has been on
     /// screen, over every start, up to `partner::SEEN_BEFORE_HIDE`: only then can the player hide it.
     #[serde(default)]

@@ -36,6 +36,17 @@ impl Launcher {
         }
     }
 
+    /// The portable files mode (docs/portable-files.md): Play without an account that owns the
+    /// game. The choice is remembered, the screen closes, and the refused play starts again:
+    /// the game files come from an install that has the version, else from Mojang's public
+    /// servers, and the game plays offline.
+    fn continue_without_account(&mut self) {
+        self.settings.portable_files = true;
+        self.save_settings();
+        self.close_owner_screen();
+        self.play();
+    }
+
     pub(crate) fn owner_screen(&mut self, cx: &mut Context<Self>) -> Stateful<Div> {
         let t = self.theme;
         let n = t.night;
@@ -233,6 +244,32 @@ impl Launcher {
                         cx.notify();
                     })),
             );
+        // The portable files mode: for a player with no account at all, including builds
+        // without a Microsoft sign-in configured (the code screen hides it, where signing in
+        // is the thing under way).
+        let portable = matches!(state, Shown::Idle | Shown::Error(_)).then(|| {
+            div()
+                .relative()
+                .mt(px(14.))
+                .pt(px(12.))
+                .border_t_1()
+                .border_color(plate::alpha(n.stroke, n.stroke_alpha))
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .child(line(
+                    "Or play without an account: Horizon gets the game files from Mojang's public servers, hash-checked like an owner's, and the game plays offline.",
+                    n.ink_soft,
+                ))
+                .child(
+                    shell::action("owner-portable", shell::Action::Quiet, &t)
+                        .child(shell::label(tr("Continue without an account").to_string()))
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            this.continue_without_account();
+                            cx.notify();
+                        })),
+                )
+        });
         // Opaque: it sits over the page's content, not over the bare sky.
         let card = plate::cut(
             theme::night::PIXEL_CORNER,
@@ -249,6 +286,7 @@ impl Launcher {
         .p(px(32.))
         .child(body)
         .child(answers)
+        .children(portable)
         .children(waiting);
         // The sky stays behind, dimmed: the sheet is over the launcher, not instead of it.
         div()
@@ -490,6 +528,32 @@ impl Launcher {
                 .children(main)
                 .child(later),
         );
+        // The portable files mode: for a player with no account at all, including builds
+        // without a Microsoft sign-in configured (the code screen hides it, where signing in
+        // is the thing under way).
+        if matches!(state, Shown::Idle | Shown::Error(_)) {
+            card = card
+                .child(
+                    ui::text(13., FontWeight::NORMAL, ink::QUIET)
+                        .mt(px(16.))
+                        .child(tr("Or play without an account: Horizon gets the game files from Mojang's public servers, hash-checked like an owner's, and the game plays offline.")),
+                )
+                .child(
+                    ui::button(
+                        "owner-portable".into(),
+                        tr("Continue without an account").into(),
+                        Kind::Ghost,
+                        &t,
+                    )
+                    .h(px(44.))
+                    .px(px(20.))
+                    .mt(px(8.))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.continue_without_account();
+                        cx.notify();
+                    })),
+                );
+        }
         if matches!(state, Shown::Code(..)) {
             card = card.child(
                 ui::text(13., FontWeight::NORMAL, ink::QUIET)

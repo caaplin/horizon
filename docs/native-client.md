@@ -45,6 +45,11 @@ On x86-64 musl distributions, download `horizon-linux-musl-x86_64.tar.gz` from t
 build is omitted if its build fails. The launcher does not install or update it. Its desktop gameplay and
 vanilla parity are still unverified; see the [musl build limitations](release-flow.md#builds).
 
+The launcher itself builds for musl too: the `launcher musl` workflow compiles `horizon-launcher` in Alpine
+the same way (x86-64, per push and by hand; artifact `horizon-launcher-linux-musl-x86_64`). With
+[portable files](portable-files.md) it can download the game's files from Mojang's public servers on such a
+desktop, where no glibc launcher would run.
+
 You need a working X11 or Wayland desktop, musl, libgcc, ALSA and libudev. For Vulkan, install both the loader
 (`libvulkan.so.1`) and your GPU's driver. On Alpine, the common runtime packages are:
 

@@ -12,7 +12,7 @@
 
 <p align="center">
   <a href="https://playhorizon.dev/download"><img src="docs/media/readme/download-button.png" alt="Download the Horizon launcher for Windows, macOS and Linux" width="400"></a><br>
-  <sub>You need your own copy of Minecraft: Java Edition.</sub>
+  <sub>You need your own copy of Minecraft: Java Edition — or let the launcher fetch the pinned version straight from Mojang's own servers (portable files; the game then plays offline). Playing still needs a licence, per the Minecraft EULA.</sub>
 </p>
 
 <p align="center">

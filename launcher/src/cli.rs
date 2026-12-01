@@ -738,6 +738,11 @@ enum Cmd {
         /// using an install
         #[arg(long)]
         download: bool,
+        /// Play without an account: an install that has the version first, else download the
+        /// pinned version from Mojang's public servers, with no Microsoft sign-in. Remembers
+        /// the choice, so Play skips the sign-in too
+        #[arg(long, conflicts_with = "download")]
+        portable: bool,
         /// The installed version (default: the selected one)
         #[arg(long)]
         version: Option<String>,
@@ -889,7 +894,9 @@ enum Cmd {
     /// violet|blue|teal|green|amber|red|pink|#rrggbb|DEGREES (a named accent, any colour, or any
     /// hue), background PATH (a picture behind Home; "default"
     /// shows Horizon's landscape), cache-limit-gib N (managed cache limit
-    /// in GiB: 10, 25 (default), 50, 100; 0 disables automatic cleanup)
+    /// in GiB: 10, 25 (default), 50, 100; 0 disables automatic cleanup), portable-files
+    /// on|off (play without an account that owns the game: Mojang's public servers when no
+    /// install has the version)
     Settings {
         #[arg(value_parser = SETTING_KEYS)]
         key: Option<String>,
@@ -1045,7 +1052,7 @@ pub fn command() -> clap::Command {
 pub const AI_COMMANDS: [&str; 2] = ["mcp", "agent-config"];
 
 /// The keys `settings` sets.
-const SETTING_KEYS: [&str; 14] = [
+const SETTING_KEYS: [&str; 15] = [
     "selected-version",
     "minecraft-dir",
     "server-dir",
@@ -1055,6 +1062,7 @@ const SETTING_KEYS: [&str; 14] = [
     "opening-animation",
     "game-architecture",
     "proxy",
+    "portable-files",
     "while-playing",
     "language",
     "accent",
@@ -1156,6 +1164,7 @@ fn set_setting(s: &mut backend::Settings, key: &str, value: &str) -> Result<(), 
                 s.proxy = Some(value.trim().to_string());
             }
         }
+        "portable-files" => s.portable_files = on_off(value)?,
         _ => return Err(format!("No setting {key}.")),
     }
     Ok(())
@@ -1474,6 +1483,7 @@ fn execute(command: Cmd, as_json: bool) -> Result<i32, String> {
         Cmd::Prepare {
             minecraft,
             download,
+            portable,
             version,
         } => {
             // What Play would start: the selected instance's version (a Java one has none).
@@ -1485,6 +1495,17 @@ fn execute(command: Cmd, as_json: bool) -> Result<i32, String> {
             let minecraft = backend::minecraft_dir(minecraft)?;
             let from = if download {
                 backend::MinecraftFrom::Mojang
+            } else if portable {
+                // Remembered, so a later Play skips the sign-in too.
+                let mut settings = backend::Settings::load();
+                if !settings.portable_files {
+                    settings.portable_files = true;
+                    if let Err(e) = settings.save() {
+                        eprintln!("Horizon: the setting wasn't saved: {e}");
+                    }
+                    println!("Playing without a Microsoft account from now on (portable files).");
+                }
+                backend::MinecraftFrom::Portable
             } else {
                 backend::MinecraftFrom::Install
             };

@@ -2317,14 +2317,38 @@ pub struct GameSession {
 
 /// The owner gate for the game about to start, then the selected account's session in a file
 /// for it, and the other accounts' for its splitscreen players.
+///
+/// The portable files mode (`crate::backend::portable_files`, set on the owner screen or by
+/// `prepare --portable`) plays without an account that owns the game: a signed-in account
+/// still plays as itself when its session renews, and without one the game plays offline, like
+/// an account that can't be renewed this once.
 pub fn session_for_game(game_home: &Path) -> Result<GameSession, NoOwner> {
     let mut accounts = Accounts::load();
-    let pass = launch_for_game(
+    let gate = launch_for_game(
         &Endpoints::live(),
         client_id().as_deref(),
         store(),
         &mut accounts,
-    )?;
+    );
+    let pass = match gate {
+        Ok(pass) => pass,
+        Err(refused) if crate::backend::portable_files() => {
+            // No account owns the game and the player chose the portable files mode: play
+            // offline rather than refuse. No session file, so the game knows its own offline
+            // name; a reason the sign-in couldn't be read stays one.
+            Launch {
+                offline: Some(match refused.keyring {
+                    Some(why) => why,
+                    None => crate::i18n::tr(
+                        "Playing without a Microsoft account that owns the game: portable files (no sign-in).",
+                    )
+                    .to_string(),
+                }),
+                ..Launch::default()
+            }
+        }
+        Err(refused) => return Err(refused),
+    };
     let env = split_sessions(
         game_home,
         &mut accounts,
