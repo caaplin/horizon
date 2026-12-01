@@ -74,7 +74,7 @@ fn the_settings_command_turns_free_play_on() {
     let out = launcher(&root, &["settings"]).output().unwrap();
     assert!(out.status.success(), "{}", text(&out));
     assert!(
-        String::from_utf8_lossy(&out.stdout).contains("\"free_minecraft\": true"),
+        String::from_utf8_lossy(&out.stdout).contains("free_minecraft: true"),
         "{}",
         text(&out)
     );
