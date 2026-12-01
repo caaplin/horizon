@@ -9,7 +9,7 @@ set -eu
 # runtime a musl desktop needs their non-dev packages (libxkbcommon, libxkbcommon-x11, libxcb,
 # freetype, fontconfig).
 apk add --no-cache build-base pkgconf linux-headers git bash fontconfig-dev \
-  libxkbcommon-dev libxkbcommon-x11-dev libxcb-dev freetype-dev
+  libxkbcommon-dev libxcb-dev freetype-dev
 git config --global --add safe.directory /work
 # The shared pin (tools/ci/rust-version), not the image's bundled Rust or the moving stable
 # channel. On Alpine the toolchain is the musl host's own, so its target needs no adding.
