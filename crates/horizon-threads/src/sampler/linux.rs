@@ -53,7 +53,10 @@ fn arm_clock(target: &Target, hz: u32, wall: Option<libc::clockid_t>) -> io::Res
             }
         }
         let mut event: libc::sigevent = std::mem::zeroed();
-        event.sigev_notify = libc::SIGEV_THREAD_ID;
+        // musl's libc bindings stop before SIGEV_THREAD_ID (a glibc-only name there), while
+        // musl's own signal.h has it, with glibc's value: named here, both environments build.
+        const SIGEV_THREAD_ID: libc::c_int = 4;
+        event.sigev_notify = SIGEV_THREAD_ID;
         event.sigev_signo = if wall.is_some() {
             libc::SIGRTMIN()
         } else {
