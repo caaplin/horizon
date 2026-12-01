@@ -4,7 +4,9 @@
 # credentials: a CI artifact for musl desktops, not a release.
 set -eu
 
-apk add --no-cache build-base pkgconf linux-headers git bash
+# The look's font stack asks pkg-config for fontconfig (gpui's font-kit), linked against
+# Alpine's own library here.
+apk add --no-cache build-base pkgconf linux-headers git bash fontconfig-dev
 git config --global --add safe.directory /work
 # The shared pin (tools/ci/rust-version), not the image's bundled Rust or the moving stable
 # channel. On Alpine the toolchain is the musl host's own, so its target needs no adding.
